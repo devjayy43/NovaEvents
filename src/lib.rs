@@ -1,4 +1,7 @@
 #![no_std]
+// `env.events().publish` is deprecated in soroban-sdk but still the event API
+// this contract uses everywhere, so allow it once for the whole crate.
+#![allow(deprecated)]
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contractmeta, contracttype,
@@ -538,7 +541,6 @@ fn payout_inner(
         recipient,
         &amount,
     );
-    #[allow(deprecated)]
     env.events().publish(
         (Symbol::new(env, "payout_disbursed"),),
         (event_id, recipient.clone(), amount),
@@ -609,7 +611,6 @@ fn claim_ticket_refund_inner(
         .set(&DataKey::Event(event_id), &event);
 
     TokenClient::new(env, &token_addr).transfer(&env.current_contract_address(), owner, &amount);
-    #[allow(deprecated)]
     env.events().publish(
         (
             String::from_str(env, "TicketRefundClaimed"),
@@ -667,7 +668,6 @@ impl NovaEventsContract {
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Token, &token);
         env.storage().instance().set(&DataKey::EventCounter, &0u32);
-        #[allow(deprecated)]
         env.events().publish(
             (String::from_str(&env, "ContractInitialized"), admin),
             token,
@@ -697,7 +697,6 @@ impl NovaEventsContract {
             return Err(Error::Unauthorized);
         }
         env.storage().instance().set(&DataKey::Paused, &true);
-        #[allow(deprecated)]
         env.events()
             .publish((String::from_str(&env, "ContractPaused"), admin), ());
         Ok(())
@@ -716,7 +715,6 @@ impl NovaEventsContract {
             return Err(Error::Unauthorized);
         }
         env.storage().instance().set(&DataKey::Paused, &false);
-        #[allow(deprecated)]
         env.events()
             .publish((Symbol::new(&env, "unpaused"),), (admin,));
         Ok(())
@@ -751,6 +749,7 @@ impl NovaEventsContract {
         env.storage()
             .persistent()
             .set(&DataKey::EventPaused(event_id), &true);
+        bump_ttl(&env, &DataKey::EventPaused(event_id));
         Ok(())
     }
 
@@ -774,6 +773,7 @@ impl NovaEventsContract {
         env.storage()
             .persistent()
             .set(&DataKey::EventPaused(event_id), &false);
+        bump_ttl(&env, &DataKey::EventPaused(event_id));
         Ok(())
     }
 
@@ -856,12 +856,12 @@ impl NovaEventsContract {
         }
 
         // Enforce per-organizer event cap before touching any storage.
-        let organizer_events_preview: Vec<u32> = env
+        let mut organizer_events: Vec<u32> = env
             .storage()
             .persistent()
             .get(&DataKey::OrganizerEvents(organizer.clone()))
             .unwrap_or_else(|| Vec::new(&env));
-        if organizer_events_preview.len() >= MAX_EVENTS_PER_ORGANIZER {
+        if organizer_events.len() >= MAX_EVENTS_PER_ORGANIZER {
             return Err(Error::TooManyEvents);
         }
 
@@ -894,11 +894,6 @@ impl NovaEventsContract {
 
         // Maintain a reverse index from organizer to their event IDs so
         // get_events_by_organizer doesn't have to scan every event.
-        let mut organizer_events: Vec<u32> = env
-            .storage()
-            .persistent()
-            .get(&DataKey::OrganizerEvents(organizer_clone.clone()))
-            .unwrap_or_else(|| Vec::new(&env));
         organizer_events.push_back(event_id);
         env.storage().persistent().set(
             &DataKey::OrganizerEvents(organizer_clone.clone()),
@@ -933,7 +928,6 @@ impl NovaEventsContract {
         bump_ttl(&env, &DataKey::TicketCounter(event_id));
         bump_ttl(&env, &DataKey::Sponsorships(event_id));
 
-        #[allow(deprecated)]
         env.events().publish(
             (Symbol::new(&env, "event_created"),),
             (event_id, organizer_clone, event_name),
@@ -1022,7 +1016,6 @@ impl NovaEventsContract {
             .set(&DataKey::Event(event_id), &event);
         bump_ttl(&env, &DataKey::Event(event_id));
 
-        #[allow(deprecated)]
         env.events()
             .publish((Symbol::new(&env, "event_updated"),), (event_id,));
         Ok(())
@@ -1184,7 +1177,6 @@ impl NovaEventsContract {
             &total_price,
         );
 
-        #[allow(deprecated)]
         env.events().publish(
             (Symbol::new(&env, "tickets_purchased"),),
             (event_id, tier_index, buyer, quantity, ticket_ids.clone()),
@@ -1255,7 +1247,6 @@ impl NovaEventsContract {
             .persistent()
             .set(&DataKey::Ticket(event_id, ticket_id), &ticket);
         bump_ttl(&env, &DataKey::Ticket(event_id, ticket_id));
-        #[allow(deprecated)]
         env.events().publish(
             (
                 String::from_str(&env, "TicketRedeemed"),
@@ -1290,7 +1281,6 @@ impl NovaEventsContract {
             .persistent()
             .set(&DataKey::Event(event_id), &event);
         bump_ttl(&env, &DataKey::Event(event_id));
-        #[allow(deprecated)]
         env.events()
             .publish((String::from_str(&env, "EventEnded"), event_id), organizer);
         Ok(())
@@ -1329,7 +1319,6 @@ impl NovaEventsContract {
             .persistent()
             .set(&DataKey::Event(event_id), &event);
         bump_ttl(&env, &DataKey::Event(event_id));
-        #[allow(deprecated)]
         env.events().publish(
             (String::from_str(&env, "EventCancelled"), event_id),
             organizer,
@@ -1460,7 +1449,6 @@ impl NovaEventsContract {
             &sponsor,
             &amount,
         );
-        #[allow(deprecated)]
         env.events().publish(
             (String::from_str(&env, "SponsorshipRefundClaimed"), event_id),
             (sponsor, amount),
@@ -1558,7 +1546,6 @@ impl NovaEventsContract {
         );
         bump_ttl(&env, &DataKey::ResaleRules(event_id));
 
-        #[allow(deprecated)]
         env.events().publish(
             (Symbol::new(&env, "resale_rules_set"),),
             (event_id, max_price, royalty_bps),
@@ -1656,7 +1643,6 @@ impl NovaEventsContract {
 
             if price == 0 {
                 transfer_ticket_ownership(&env, event_id, ticket_id, &mut ticket, &to)?;
-                #[allow(deprecated)]
                 env.events().publish(
                     (Symbol::new(&env, "ticket_transferred"),),
                     (event_id, ticket_id, from.clone(), to.clone()),
@@ -1713,7 +1699,6 @@ impl NovaEventsContract {
                 token_client.transfer(&to, &event.organizer, &royalty);
             }
 
-            #[allow(deprecated)]
             env.events().publish(
                 (Symbol::new(&env, "ticket_resold"),),
                 (
@@ -1727,7 +1712,6 @@ impl NovaEventsContract {
             );
         } else {
             transfer_ticket_ownership(&env, event_id, ticket_id, &mut ticket, &to)?;
-            #[allow(deprecated)]
             env.events().publish(
                 (Symbol::new(&env, "ticket_transferred"),),
                 (event_id, ticket_id, from.clone(), to.clone()),
@@ -1800,7 +1784,6 @@ impl NovaEventsContract {
             &amount,
         );
 
-        #[allow(deprecated)]
         env.events().publish(
             (Symbol::new(&env, "event_sponsored"),),
             (event_id, sponsor.clone(), amount),
@@ -1946,7 +1929,6 @@ impl NovaEventsContract {
             &sponsor,
             &amount,
         );
-        #[allow(deprecated)]
         env.events().publish(
             (Symbol::new(&env, "sponsor_revenue_claimed"),),
             (event_id, sponsor, amount),
@@ -1975,6 +1957,17 @@ impl NovaEventsContract {
         bump_ttl(&env, &DataKey::Tiers(event_id));
         bump_ttl(&env, &DataKey::TicketCounter(event_id));
         bump_ttl(&env, &DataKey::Sponsorships(event_id));
+        let ticket_count: u32 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TicketCounter(event_id))
+            .unwrap_or(0);
+        for ticket_id in 0..ticket_count {
+            let key = DataKey::Ticket(event_id, ticket_id);
+            if env.storage().persistent().has(&key) {
+                bump_ttl(&env, &key);
+            }
+        }
         if env.storage().persistent().has(&DataKey::Payouts(event_id)) {
             bump_ttl(&env, &DataKey::Payouts(event_id));
         }
@@ -2261,7 +2254,6 @@ impl NovaEventsContract {
         }
         env.storage().instance().set(&DataKey::Admin, &new_admin);
         env.storage().instance().remove(&DataKey::ProposedAdmin);
-        #[allow(deprecated)]
         env.events().publish(
             (Symbol::new(&env, "admin_changed"),),
             (stored_admin, new_admin),
@@ -2304,7 +2296,6 @@ impl NovaEventsContract {
             .ok_or(Error::NotInitialized)?;
         env.storage().instance().set(&DataKey::Admin, &proposed);
         env.storage().instance().remove(&DataKey::ProposedAdmin);
-        #[allow(deprecated)]
         env.events()
             .publish((Symbol::new(&env, "admin_changed"),), (old_admin, proposed));
         Ok(())
